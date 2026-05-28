@@ -223,7 +223,8 @@ func (ru remoteURL) sealedRemote() {}
 
 // newRemoteNameToRepoFn takes a function that returns a list of remotes and
 // returns a function that takes a remote name and returns the corresponding
-// repository. It is a convenience function to call sites having to duplicate
+// repository, falling back to a disambiguated remote when the named remote was
+// filtered out. It is a convenience function to call sites having to duplicate
 // the same logic.
 func newRemoteNameToRepoFn(remotesFn func() (ghContext.Remotes, error)) RemoteNameToRepoFn {
 	return func(remoteName string) (ghrepo.Interface, error) {
@@ -232,10 +233,19 @@ func newRemoteNameToRepoFn(remotesFn func() (ghContext.Remotes, error)) RemoteNa
 			return nil, err
 		}
 		repo, err := remotes.FindByName(remoteName)
-		if err != nil {
-			return nil, err
+		if err == nil {
+			return repo, nil
 		}
-		return repo, nil
+
+		if resolvedRemote, resolvedErr := remotes.ResolvedRemote(); resolvedErr == nil {
+			return resolvedRemote, nil
+		}
+
+		if len(remotes) == 1 {
+			return remotes[0], nil
+		}
+
+		return nil, err
 	}
 }
 

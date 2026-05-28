@@ -405,6 +405,107 @@ func TestTryDetermineDefaultPRHead(t *testing.T) {
 		require.Equal(t, "feature-branch", defaultPRHead.BranchName)
 	})
 
+	t.Run("when the configured remote was filtered out but one GitHub remote remains, use it", func(t *testing.T) {
+		t.Parallel()
+
+		githubRemote := ghContext.Remote{
+			Remote: &git.Remote{
+				Name: "github",
+			},
+			Repo: baseRepo,
+		}
+
+		repoResolvedFromFallbackRemoteClient := stubGitConfigClient{
+			pushRevisionFn: stubPushRevision(git.RemoteTrackingRef{}, errors.New("no push revision")),
+			readBranchConfigFn: stubBranchConfig(git.BranchConfig{
+				RemoteName: "origin",
+			}, nil),
+			pushDefaultFn:       stubPushDefault(git.PushDefaultCurrent, nil),
+			remotePushDefaultFn: stubRemotePushDefault("", nil),
+		}
+
+		defaultPRHead, err := TryDetermineDefaultPRHead(
+			repoResolvedFromFallbackRemoteClient,
+			stubRemoteToRepoResolver(ghContext.Remotes{&githubRemote}, nil),
+			"feature-branch",
+		)
+		require.NoError(t, err)
+
+		require.True(t, ghrepo.IsSame(defaultPRHead.Repo.Unwrap(), baseRepo), "expected repos to be the same")
+		require.Equal(t, "feature-branch", defaultPRHead.BranchName)
+	})
+
+	t.Run("when the configured remote was filtered out but a default remote remains, use it", func(t *testing.T) {
+		t.Parallel()
+
+		githubRemote := ghContext.Remote{
+			Remote: &git.Remote{
+				Name:     "github",
+				Resolved: "base",
+			},
+			Repo: baseRepo,
+		}
+		forkRemote := ghContext.Remote{
+			Remote: &git.Remote{
+				Name: "fork",
+			},
+			Repo: forkRepo,
+		}
+
+		repoResolvedFromDefaultRemoteClient := stubGitConfigClient{
+			pushRevisionFn: stubPushRevision(git.RemoteTrackingRef{}, errors.New("no push revision")),
+			readBranchConfigFn: stubBranchConfig(git.BranchConfig{
+				RemoteName: "origin",
+			}, nil),
+			pushDefaultFn:       stubPushDefault(git.PushDefaultCurrent, nil),
+			remotePushDefaultFn: stubRemotePushDefault("", nil),
+		}
+
+		defaultPRHead, err := TryDetermineDefaultPRHead(
+			repoResolvedFromDefaultRemoteClient,
+			stubRemoteToRepoResolver(ghContext.Remotes{&githubRemote, &forkRemote}, nil),
+			"feature-branch",
+		)
+		require.NoError(t, err)
+
+		require.True(t, ghrepo.IsSame(defaultPRHead.Repo.Unwrap(), baseRepo), "expected repos to be the same")
+		require.Equal(t, "feature-branch", defaultPRHead.BranchName)
+	})
+
+	t.Run("when the configured remote was filtered out and multiple GitHub remotes remain, return an error", func(t *testing.T) {
+		t.Parallel()
+
+		githubRemote := ghContext.Remote{
+			Remote: &git.Remote{
+				Name: "github",
+			},
+			Repo: baseRepo,
+		}
+		forkRemote := ghContext.Remote{
+			Remote: &git.Remote{
+				Name: "fork",
+			},
+			Repo: forkRepo,
+		}
+
+		repoResolvedFromFallbackRemoteClient := stubGitConfigClient{
+			pushRevisionFn: stubPushRevision(git.RemoteTrackingRef{}, errors.New("no push revision")),
+			readBranchConfigFn: stubBranchConfig(git.BranchConfig{
+				RemoteName: "origin",
+			}, nil),
+			pushDefaultFn:       stubPushDefault(git.PushDefaultCurrent, nil),
+			remotePushDefaultFn: stubRemotePushDefault("", nil),
+		}
+
+		_, err := TryDetermineDefaultPRHead(
+			repoResolvedFromFallbackRemoteClient,
+			stubRemoteToRepoResolver(ghContext.Remotes{&githubRemote, &forkRemote}, nil),
+			"feature-branch",
+		)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "could not resolve remote \"origin\": no matching remote found")
+	})
+
 	t.Run("when git didn't provide the necessary information, return none for the remote", func(t *testing.T) {
 		t.Parallel()
 
